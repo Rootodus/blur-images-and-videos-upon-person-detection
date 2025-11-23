@@ -1,0 +1,6 @@
+/* mask.css */
+/* This is injected at document_start to blur all images by default. */
+
+img, video {
+    filter: blur(12px) !important;
+}

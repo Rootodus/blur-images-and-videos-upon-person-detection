@@ -3,7 +3,7 @@
 const MODEL_CONFIG = {
   MODEL_INPUT_SHAPE: [640, 640],
   DATA_LAYOUT: 'NCHW',
-  CONFIDENCE_THRESHOLD: 0.05, // A reasonable production value
+  CONFIDENCE_THRESHOLD: 0.01, // A sane default; tune based on logs.
   IOU_THRESHOLD: 0.45,
 };
 
@@ -12,8 +12,20 @@ async function preprocessFrameToTensorData(element, modelInputShape = MODEL_CONF
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const elWidth = element.videoWidth || element.naturalWidth || element.width;
-  const elHeight = element.videoHeight || element.naturalHeight || element.height;
+  let imageSource = element;
+  if (element.tagName === 'IMG' && element.src && !element.src.startsWith('data:')) {
+    try {
+        const response = await fetch(element.src, { mode: 'cors' });
+        if (!response.ok) return null;
+        const blob = await response.blob();
+        imageSource = await createImageBitmap(blob);
+    } catch (e) {
+        if (element.crossOrigin !== "anonymous") element.crossOrigin = "anonymous";
+        imageSource = element;
+    }
+  }
+  const elWidth = imageSource.videoWidth || imageSource.naturalWidth || imageSource.width;
+  const elHeight = imageSource.videoHeight || imageSource.naturalHeight || imageSource.height;
   if (!elWidth || !elHeight) return null;
   const scale = Math.min(W / elWidth, H / elHeight);
   const sw = Math.round(elWidth * scale);
@@ -22,7 +34,7 @@ async function preprocessFrameToTensorData(element, modelInputShape = MODEL_CONF
   const dy = Math.floor((H - sh) / 2);
   ctx.fillStyle = 'black';
   ctx.fillRect(0, 0, W, H);
-  ctx.drawImage(element, 0, 0, elWidth, elHeight, dx, dy, sw, sh);
+  ctx.drawImage(imageSource, dx, dy, sw, sh);
   const imd = ctx.getImageData(0, 0, W, H);
   const floatData = new Float32Array(3 * H * W);
   for (let c = 0; c < 3; c++) {
@@ -37,31 +49,39 @@ function parseDetections(rawOutputs, canvasDims) {
   const outputTensor = Object.values(rawOutputs)[0];
   if (!outputTensor || !outputTensor.data) return [];
   const [boxCount] = [outputTensor.dims[2]];
-  const detections = [];
-  let maxScore = 0;
-
+  
+  const allDetections = [];
   for (let i = 0; i < boxCount; i++) {
     const score = outputTensor.data[4 * boxCount + i];
-    if (score > maxScore) maxScore = score;
-    if (score < MODEL_CONFIG.CONFIDENCE_THRESHOLD) continue;
-    const cx = outputTensor.data[0 * boxCount + i];
-    const cy = outputTensor.data[1 * boxCount + i];
     const w = outputTensor.data[2 * boxCount + i];
     const h = outputTensor.data[3 * boxCount + i];
+    if (w <= 0 || h <= 0) continue;
+    const cx = outputTensor.data[0 * boxCount + i];
+    const cy = outputTensor.data[1 * boxCount + i];
     const x1 = ((cx - w / 2) / MODEL_CONFIG.MODEL_INPUT_SHAPE[1]) * canvasDims.width;
     const y1 = ((cy - h / 2) / MODEL_CONFIG.MODEL_INPUT_SHAPE[0]) * canvasDims.height;
     const x2 = ((cx + w / 2) / MODEL_CONFIG.MODEL_INPUT_SHAPE[1]) * canvasDims.width;
     const y2 = ((cy + h / 2) / MODEL_CONFIG.MODEL_INPUT_SHAPE[0]) * canvasDims.height;
-    detections.push({ score, bbox: [x1, y1, x2, y2] });
+    allDetections.push({ score, bbox: [x1, y1, x2, y2] });
+  }
+
+  const detectionsPassingThreshold = allDetections.filter(d => d.score >= MODEL_CONFIG.CONFIDENCE_THRESHOLD);
+  const finalDetections = nonMaxSuppression(detectionsPassingThreshold, MODEL_CONFIG.IOU_THRESHOLD);
+
+  // DEFINITIVE FIX: The detailed diagnostic log with confidence scores.
+  if (allDetections.length > 0) {
+    const topScores = allDetections.map(d => d.score).sort((a, b) => b - a).slice(0, 5);
+    console.log(
+        `Detections - Top Scores: [${topScores.map(s => s.toFixed(3)).join(', ')}] | ` +
+        `Thresh: ${MODEL_CONFIG.CONFIDENCE_THRESHOLD.toFixed(2)} | ` +
+        `Passed: ${detectionsPassingThreshold.length} | ` +
+        `Final (NMS): ${finalDetections.length}`
+    );
   }
   
-  if (maxScore > 0.1) {
-    console.log(`Max score: ${maxScore.toFixed(4)} | Threshold: ${MODEL_CONFIG.CONFIDENCE_THRESHOLD} | Found: ${detections.length}`);
-  }
-  return nonMaxSuppression(detections, MODEL_CONFIG.IOU_THRESHOLD);
+  return finalDetections;
 }
 
-// DEFINITIVE FIX: The correct, non-destructive, non-looping implementation.
 function nonMaxSuppression(detections, iouThreshold) {
     const sortedDetections = [...detections].sort((a, b) => b.score - a.score);
     const result = [];
@@ -90,7 +110,8 @@ function calculateIoU(box1, box2) {
   const interArea = Math.max(0, interX2 - interX1) * Math.max(0, interY2 - interY1);
   const box1Area = (x2 - x1) * (y2 - y1);
   const box2Area = (x2_b - x1_b) * (y2_b - y1_b);
-  return interArea / (box1Area + box2Area - interArea);
+  const unionArea = box1Area + box2Area - interArea;
+  return unionArea > 0 ? interArea / unionArea : 0;
 }
 
 function detectionsContainHuman(detections) {

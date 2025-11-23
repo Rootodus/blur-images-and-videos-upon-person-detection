@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Human Blur - ONNX (WebGPU/WASM)",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Automatically detect humans in images & videos (client-side ONNX) and blur elements.",
   "permissions": [
     "storage"
@@ -15,6 +15,11 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
+      "css": ["mask.css"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["<all_urls>"],
       "js": ["contentScript.js"],
       "css": ["styles.css"],
       "run_at": "document_idle"
@@ -23,19 +28,12 @@
   "web_accessible_resources": [
     {
       "resources": [
-        "main.js",
-        "utils.js",
-        "ui.js",
+        "main.js", "utils.js", "ui.js", "mask.css",
         "onnxModel/human-detection.onnx",
-        "lib/ort.min.js",
-        "lib/ort-wasm.wasm",
-        "lib/ort-wasm-simd.wasm",
-        "lib/ort-wasm-threaded.wasm",
-        "lib/ort-wasm-simd-threaded.wasm"
+        "lib/ort.min.js", "lib/ort-wasm.wasm", "lib/ort-wasm-simd.wasm",
+        "lib/ort-wasm-threaded.wasm", "lib/ort-wasm-simd-threaded.wasm"
       ],
-      "matches": [
-        "<all_urls>"
-      ]
+      "matches": ["<all_urls>"]
     }
   ]
 }
