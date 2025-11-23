@@ -100,4 +100,3 @@ This project incorporates the following third-party components:
 
 In compliance with the AGPL-3.0, the complete source code for this extension is made publicly available:
 -   **Source Code:** `https://github.com/Rootodus/blur-images-and-videos-upon-person-detection`
-```
