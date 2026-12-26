@@ -99,4 +99,4 @@ This project incorporates the following third-party components:
 -   **ONNX Runtime Web:** by Microsoft, licensed under the MIT License.
 
 In compliance with the AGPL-3.0, the complete source code for this extension is made publicly available:
--   **Source Code:** `https://github.com/Rootodus/blur-images-and-videos-upon-person-detection`
+-   **Source Code:** `https://github.com/Rootodus/blur-haram-images-client-version`
